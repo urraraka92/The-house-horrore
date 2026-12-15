@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The House Horror</title>
+<link href="https://fonts.googleapis.com/css2?family=Creepster&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- MENU -->
+<section id="menu" class="screen">
+  <div class="moon"></div>
+  <svg class="house" viewBox="0 0 800 400" preserveAspectRatio="xMidYMax slice">
+    <g fill="#050203">
+      <path d="M120 400V210L260 130V90h40v18l100-58 100 58v-18h40v40l140 80v190z"/>
+      <rect x="360" y="40" width="80" height="20"/>
+      <path d="M0 400V330l60-30 60 30v70zM680 400V320l50-40 70 40v80z"/>
+    </g>
+    <g fill="#c9a227">
+      <rect x="215" y="250" width="34" height="46" class="win"/>
+      <rect x="383" y="170" width="34" height="46" class="win w2"/>
+      <rect x="550" y="250" width="34" height="46" class="win w3"/>
+    </g>
+    <rect x="378" y="300" width="44" height="100" fill="#1a0505"/>
+  </svg>
+  <div class="fog f1"></div><div class="fog f2"></div>
+  <div class="content">
+    <h1 class="title" id="title">THE HOUSE HORROR<span class="drips" id="drips"></span></h1>
+    <p class="sub">Trouve les 3 clés. Ouvre la porte. Échappe à Granny.</p>
+    <button id="btnPlay" class="btn">JOUER</button>
+    <p class="help">ZQSD / WASD : bouger · Maj : courir (bruyant !) · Souris : regarder</p>
+  </div>
+</section>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="keys">🗝 Clés : <b id="keyCount">0</b>/3</div>
+  <div id="msg"></div>
+  <div id="vignette"></div>
+  <div id="cross"></div>
+</div>
+
+<section id="gameover" class="screen hidden"><div class="content">
+  <h1 class="title small">GRANNY T'A ATTRAPÉ</h1>
+  <button id="btnRetry" class="btn">RÉESSAYER</button></div></section>
+
+<section id="win" class="screen hidden"><div class="content">
+  <h1 class="title small ok">TU T'ES ÉCHAPPÉ !</h1>
+  <button id="btnAgain" class="btn">REJOUER</button></div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/world.js"></script>
+<script src="js/player.js"></script>
+<script src="js/granny.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
