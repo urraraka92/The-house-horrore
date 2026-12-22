@@ -1,3 +1,5 @@
+const IS_TOUCH = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+const TOUCH = { x: 0, y: 0, run: false };
 // ===== config =====
 // Plan de la maison : # mur, . sol, K clé, P départ, G Granny, E porte de sortie
 const MAP = [
@@ -39,6 +41,39 @@ function makeTexture(base, specks, repX, repY, lines) {
   return t;
 }
 
+function makeWallTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#4a3a30'; g.fillRect(0, 0, 256, 256);
+  for (let x = 0; x < 256; x += 32) { g.fillStyle = 'rgba(20,5,5,.35)'; g.fillRect(x, 0, 14, 256); }
+  g.fillStyle = 'rgba(120,90,60,.14)';
+  for (let y = 10; y < 170; y += 24) for (let x = 7; x < 256; x += 32) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
+  g.fillStyle = '#24140c'; g.fillRect(0, 180, 256, 76);
+  g.fillStyle = '#3a2216'; for (let x = 0; x < 256; x += 64) g.fillRect(x + 4, 192, 56, 52);
+  g.fillStyle = '#120804'; g.fillRect(0, 176, 256, 6);
+  for (let i = 0; i < 12; i++) {
+    const x = Math.random() * 256, y = Math.random() * 50, h = 20 + Math.random() * 110;
+    g.fillStyle = 'rgba(95,0,0,.6)'; g.fillRect(x, y, 2 + Math.random() * 2, h); g.beginPath(); g.arc(x + 1.5, y + h, 3.2, 0, 7); g.fill();
+  }
+  for (let i = 0; i < 800; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * .25})`; g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2); }
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+}
+function makeStain() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  for (let i = 0; i < 9; i++) { g.fillStyle = 'rgba(95,0,0,.75)'; g.beginPath(); g.arc(64 + (Math.random() - .5) * 60, 64 + (Math.random() - .5) * 60, 8 + Math.random() * 22, 0, 7); g.fill(); }
+  return new THREE.CanvasTexture(c);
+}
+function makePortrait() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 160; const g = c.getContext('2d');
+  g.fillStyle = '#1b130d'; g.fillRect(0, 0, 128, 160);
+  g.fillStyle = '#6b5a50'; g.beginPath(); g.ellipse(64, 160, 52, 50, 0, 0, 7); g.fill();
+  g.fillStyle = '#cdb9a0'; g.beginPath(); g.ellipse(64, 74, 30, 38, 0, 0, 7); g.fill();
+  g.fillStyle = '#ddd'; g.beginPath(); g.ellipse(64, 50, 34, 26, 0, Math.PI, 0); g.fill();
+  g.fillStyle = '#000'; g.beginPath(); g.ellipse(52, 74, 7, 9, 0, 0, 7); g.ellipse(76, 74, 7, 9, 0, 0, 7); g.fill();
+  g.strokeStyle = '#7a0000'; g.lineWidth = 3; g.beginPath(); g.moveTo(50, 98); g.quadraticCurveTo(64, 108, 78, 98); g.stroke();
+  g.fillStyle = 'rgba(110,0,0,.6)'; g.fillRect(52, 84, 3, 40); g.fillRect(76, 84, 3, 28);
+  return new THREE.CanvasTexture(c);
+}
+
 function buildWorld(scene) {
   const W = COLS * CELL, D = ROWS * CELL;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D),
@@ -47,7 +82,7 @@ function buildWorld(scene) {
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshLambertMaterial({ color: 0x1a1210 }));
   ceil.rotation.x = Math.PI / 2; ceil.position.set(W / 2, WALL_H, D / 2); scene.add(ceil);
 
-  const wallMat = new THREE.MeshLambertMaterial({ map: makeTexture('#4a4034', ['#2a241c', '#6a5a46', '#3a2a22'], 1, 1, false) });
+  const wallMat = new THREE.MeshLambertMaterial({ map: makeWallTexture() });
   const doorMat = new THREE.MeshLambertMaterial({ color: 0x5b3414 });
   const keyMat = new THREE.MeshLambertMaterial({ color: 0xffc400, emissive: 0x886600 });
   const world = { keys: [], start: null, grannyStart: null, exit: null };
@@ -68,6 +103,31 @@ function buildWorld(scene) {
     } else if (ch === 'P') world.start = p;
     else if (ch === 'G') world.grannyStart = p;
   }
+  const stain = makeStain(), portrait = makePortrait();
+  const stainMat = new THREE.MeshLambertMaterial({ map: stain, transparent: true, depthWrite: false });
+  const frameMat = new THREE.MeshLambertMaterial({ color: 0x1a0e05 }), picMat = new THREE.MeshLambertMaterial({ map: portrait });
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const ch = MAP[r][c], p = toWorld(c, r);
+    if (ch !== '#' && ch !== 'E' && Math.random() < .22) {
+      const s = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), stainMat);
+      s.rotation.set(-Math.PI / 2, 0, Math.random() * 6); s.position.set(p.x + (Math.random() - .5) * 2, .02, p.z + (Math.random() - .5) * 2); scene.add(s);
+    }
+    if (ch === '#' && (c * 5 + r * 3) % 4 === 0) {
+      const n = [[0, 1], [0, -1], [1, 0], [-1, 0]].find(([dc, dr]) => { const q = MAP[r + dr] && MAP[r + dr][c + dc]; return q && q !== '#' && q !== 'E'; });
+      if (n) {
+        const f = new THREE.Group(), fr = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.7, .08), frameMat), pic = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.45), picMat);
+        pic.position.z = .05; f.add(fr, pic); f.position.set(p.x + n[0] * (CELL / 2 + .04), 1.9, p.z + n[1] * (CELL / 2 + .04));
+        f.rotation.y = Math.atan2(n[0], n[1]); scene.add(f);
+      }
+    }
+  }
+  world.lamps = [];
+  [[3, 2], [10, 2], [7, 5], [3, 8], [10, 8], [12, 5]].slice(0, IS_TOUCH ? 3 : 6).forEach(([c, r]) => {
+    const p = toWorld(c, r), l = new THREE.PointLight(0xff9a4a, .8, 10, 2);
+    l.position.set(p.x, 2.8, p.z); scene.add(l); world.lamps.push(l);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(.12, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffd27a })); b.position.copy(l.position); scene.add(b);
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(.015, .015, .4, 4), frameMat); cord.position.set(p.x, 3, p.z); scene.add(cord);
+  });
   return world;
 }
 
@@ -89,12 +149,13 @@ class Player {
   update(dt, input) {
     let f = (input.KeyW || input.KeyZ || input.ArrowUp ? 1 : 0) - (input.KeyS || input.ArrowDown ? 1 : 0);
     let s = (input.KeyD || input.ArrowRight ? 1 : 0) - (input.KeyA || input.KeyQ || input.ArrowLeft ? 1 : 0);
-    const moving = f || s;
-    this.running = !!(moving && (input.ShiftLeft || input.ShiftRight));
+    f -= TOUCH.y; s += TOUCH.x;
+    const moving = Math.abs(f) > .15 || Math.abs(s) > .15;
+    this.running = !!(moving && (input.ShiftLeft || input.ShiftRight || TOUCH.run));
     const speed = this.running ? 5.5 : 3.2;
     if (moving) {
       const len = Math.hypot(f, s), sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
-      const dx = (-sin * f + cos * s) / len * speed * dt, dz = (-cos * f - sin * s) / len * speed * dt;
+      const dx = (-sin * f + cos * s) / len * Math.min(1, len) * speed * dt, dz = (-cos * f - sin * s) / len * Math.min(1, len) * speed * dt;
       if (!this.collides(this.x + dx, this.z)) this.x += dx;
       if (!this.collides(this.x, this.z + dz)) this.z += dz;
       this.t += dt * (this.running ? 11 : 7);
@@ -111,25 +172,48 @@ class Player {
 // ===== granny =====
 class Granny {
   constructor(scene, pos) {
-    this.x = pos.x; this.z = pos.z; this.mode = 'patrol'; this.lost = 0; this.goal = null; this.t = 0;
-    const skin = new THREE.MeshLambertMaterial({ color: 0xb9a58f }),
-      dress = new THREE.MeshLambertMaterial({ color: 0x4a2e4f }),
-      hair = new THREE.MeshLambertMaterial({ color: 0xdddddd }),
-      wood = new THREE.MeshLambertMaterial({ color: 0x6b4423 }),
-      eye = new THREE.MeshBasicMaterial({ color: 0xff1111 });
+    this.x = pos.x; this.z = pos.z; this.mode = 'patrol'; this.lost = 0; this.goal = null; this.t = 0; this.jerk = 0;
+    const M = (c, e) => new THREE.MeshLambertMaterial({ color: c, emissive: e || 0 });
+    const skin = M(0x8f9a86), dress = M(0x2f2233), cardi = M(0x2c3a2b), hair = M(0xc4c4b8), blood = M(0x7a0000, 0x330000),
+      teeth = M(0xd8d0a0, 0x222211), wood = M(0x5a3a1e), metal = M(0x888888), nail = M(0x5a5030),
+      dark = new THREE.MeshBasicMaterial({ color: 0x000000 }), eye = new THREE.MeshBasicMaterial({ color: 0xff2200 });
     const g = this.g = new THREE.Group();
-    const add = (m, x, y, z) => { m.position.set(x, y, z); g.add(m); return m; };
-    add(new THREE.Mesh(new THREE.CylinderGeometry(.28, .5, 1.2, 10), dress), 0, .8, 0);
-    add(new THREE.Mesh(new THREE.SphereGeometry(.24, 12, 10), skin), 0, 1.65, 0);
-    add(new THREE.Mesh(new THREE.SphereGeometry(.27, 12, 10, 0, Math.PI * 2, 0, Math.PI * .55), hair), 0, 1.7, -.02);
-    add(new THREE.Mesh(new THREE.SphereGeometry(.04, 6, 6), eye), -.09, 1.67, .21);
-    add(new THREE.Mesh(new THREE.SphereGeometry(.04, 6, 6), eye), .09, 1.67, .21);
-    add(new THREE.Mesh(new THREE.BoxGeometry(.1, .1, .25), skin), 0, 1.6, .26); // nez
-    this.armR = add(new THREE.Mesh(new THREE.BoxGeometry(.12, .7, .12), skin), .4, 1.15, .2);
-    this.armR.rotation.x = -1;
-    add(new THREE.Mesh(new THREE.BoxGeometry(.1, .1, .9), wood), .4, 1.35, .6); // batte
-    add(new THREE.Mesh(new THREE.BoxGeometry(.12, .7, .12), skin), -.4, 1.1, 0);
-    g.add(new THREE.PointLight(0xff0000, .5, 5));
+    const mk = (geo, mat, x, y, z, par) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); (par || g).add(m); return m; };
+    const B = (w, h, d) => new THREE.BoxGeometry(w, h, d), S = r => new THREE.SphereGeometry(r, 10, 8);
+    const body = this.body = new THREE.Group(); body.rotation.x = .3; g.add(body);
+    mk(new THREE.CylinderGeometry(.3, .58, 1.2, 10), dress, 0, .7, 0, body);
+    mk(B(.6, .55, .34), cardi, 0, 1.3, 0, body);
+    mk(S(.3), cardi, 0, 1.45, -.18, body);
+    for (let i = 0; i < 12; i++) { const a2 = i / 12 * 6.28, c = mk(new THREE.ConeGeometry(.09, .3 + Math.random() * .2, 4), dress, Math.sin(a2) * .56, .1, Math.cos(a2) * .56, body); c.rotation.x = Math.PI; }
+    mk(B(.25, .4, .03), blood, .12, .75, .48, body); mk(B(.18, .3, .03), blood, -.15, .45, .52, body); mk(B(.3, .12, .3), blood, .1, 1.3, .12, body);
+    const head = this.head = new THREE.Group(); head.position.set(0, 1.78, .22); body.add(head);
+    mk(S(.22), skin, 0, 0, 0, head).scale.set(.9, 1.3, .95);
+    mk(new THREE.SphereGeometry(.24, 10, 8, 0, Math.PI * 2, 0, 1.4), hair, 0, .1, -.03, head);
+    for (const sx of [-1, 1]) { mk(S(.07), dark, sx * .085, .06, .16, head).scale.z = .6; mk(S(.028), eye, sx * .085, .06, .2, head); }
+    this.eyeLight = new THREE.PointLight(0xff2200, 1, 7); this.eyeLight.position.set(0, .06, .35); head.add(this.eyeLight);
+    const nose = mk(new THREE.ConeGeometry(.035, .16, 5), skin, 0, -.02, .21, head); nose.rotation.set(Math.PI / 2, 0, .2);
+    mk(B(.13, .04, .02), dark, 0, -.125, .19, head);
+    for (let i = -2; i <= 2; i++) mk(B(.02, .045, .02), teeth, i * .03, -.115, .19, head);
+    const jaw = this.jaw = new THREE.Group(); jaw.position.set(0, -.12, .12); head.add(jaw);
+    mk(B(.15, .04, .14), skin, 0, -.01, .07, jaw); mk(B(.05, .1, .02), blood, .03, -.06, .14, jaw);
+    for (let i = -2; i <= 2; i++) mk(B(.02, .04, .02), teeth, i * .03, .03, .13, jaw);
+    for (let i = 0; i < 14; i++) {
+      const a2 = 1.2 + Math.random() * 4, L = .5 + Math.random() * .6;
+      const s = mk(B(.012, L, .012), hair, Math.sin(a2) * .2, .07 - L / 2, Math.cos(a2) * .18 - .03, head);
+      s.rotation.set((Math.random() - .5) * .3, 0, (Math.random() - .5) * .3);
+    }
+    const arm = (sx, rx) => {
+      const a2 = new THREE.Group(); a2.position.set(sx * .36, 1.45, .02); body.add(a2);
+      mk(B(.09, .85, .09), skin, 0, -.42, 0, a2); mk(B(.11, .5, .11), cardi, 0, -.12, 0, a2); mk(B(.1, .12, .06), skin, 0, -.9, 0, a2);
+      for (let i = -1; i <= 1; i++) mk(B(.012, .17, .012), nail, i * .03, -1, 0, a2);
+      a2.rotation.x = rx; return a2;
+    };
+    this.armL = arm(-1, -1.3); this.armR = arm(1, -1.1);
+    const pv = new THREE.Group(); pv.position.set(0, -.9, 0); pv.rotation.x = 1.8; this.armR.add(pv);
+    mk(B(.08, .85, .08), wood, 0, .3, 0, pv); mk(B(.1, .25, .1), blood, 0, .6, 0, pv);
+    for (let i = 0; i < 4; i++) mk(B(.02, .02, .12), metal, 0, .3 + i * .1, 0, pv).rotation.y = i;
+    for (const sx of [-.15, .15]) mk(B(.12, .08, .22), dark, sx, .05, .1);
+    g.add(new THREE.PointLight(0xff0000, .5, 5)); g.scale.setScalar(1.12);
     scene.add(g);
     this.open = [];
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (MAP[r][c] !== '#' && MAP[r][c] !== 'E') this.open.push([c, r]);
@@ -185,7 +269,15 @@ class Granny {
     this.x += dx / len * sp * dt; this.z += dz / len * sp * dt;
     this.g.position.set(this.x, Math.abs(Math.sin(this.t * (this.mode === 'chase' ? 9 : 4))) * .06, this.z);
     this.g.rotation.y = Math.atan2(dx, dz);
-    this.armR.rotation.x = -1 + Math.sin(this.t * 8) * (this.mode === 'chase' ? .5 : .1);
+    const ch = this.mode === 'chase';
+    this.armR.rotation.x = -1.1 + Math.sin(this.t * (ch ? 10 : 3)) * (ch ? .6 : .15);
+    this.armL.rotation.x = -1.3 + Math.sin(this.t * (ch ? 9 : 2.5) + 1) * (ch ? .4 : .12);
+    this.body.rotation.z = Math.sin(this.t * (ch ? 9 : 4)) * .07;
+    if (Math.random() < .015) this.jerk = (Math.random() - .5) * 1.5;
+    this.jerk *= .92; this.head.rotation.y = ch ? 0 : this.jerk;
+    this.head.rotation.z = Math.sin(this.t * (ch ? 18 : 1.7)) * (ch ? .12 : .08);
+    this.jaw.rotation.x = ch ? .5 + Math.abs(Math.sin(this.t * 14)) * .4 : .08 + Math.sin(this.t * 2) * .05;
+    this.eyeLight.intensity = ch ? 1.6 + Math.random() * .8 : .7;
     return d;
   }
 }
@@ -193,7 +285,7 @@ class Granny {
 // ===== main =====
 const $ = id => document.getElementById(id);
 const input = {};
-let renderer, scene, camera, world, player, granny, state = 'menu', last = 0, msgTimer;
+let renderer, scene, camera, world, player, granny, state = 'menu', last = 0, msgTimer, caught = 0;
 
 // gouttes de sang du titre
 (function makeDrips() {
@@ -206,8 +298,8 @@ let renderer, scene, camera, world, player, granny, state = 'menu', last = 0, ms
 })();
 
 function init() {
-  renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: !IS_TOUCH });
+  renderer.setPixelRatio(IS_TOUCH ? 1 : Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
   camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, .1, 60);
   addEventListener('resize', () => {
@@ -232,15 +324,18 @@ function start() {
   $('keyCount').textContent = '0';
   ['menu', 'gameover', 'win'].forEach(i => $(i).classList.add('hidden'));
   $('hud').classList.remove('hidden');
+  if (IS_TOUCH) $('touch').classList.remove('hidden');
   state = 'playing';
+  Sfx.init();
   say('Trouve les 3 clés… et ne fais pas de bruit.', 4000);
-  $('game').requestPointerLock && $('game').requestPointerLock();
+  if (IS_TOUCH) goFull(); else $('game').requestPointerLock && $('game').requestPointerLock();
   last = performance.now();
 }
 
 function end(kind) {
   state = kind; document.exitPointerLock && document.exitPointerLock();
-  $('hud').classList.add('hidden');
+  Sfx.stop(); if (kind === 'dead') Sfx.scream();
+  $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
   $(kind === 'dead' ? 'gameover' : 'win').classList.remove('hidden');
 }
 
@@ -250,6 +345,7 @@ function loop(now) {
   if (state === 'playing') {
     player.update(dt, input);
     const d = granny.update(dt, player);
+    Sfx.update(dt, d, granny.mode === 'chase');
     $('vignette').classList.toggle('danger', granny.mode === 'chase' || d < 6);
     world.keys.forEach((k, i) => {
       if (k.taken) return;
@@ -263,8 +359,21 @@ function loop(now) {
     if (world.exit && Math.hypot(player.x - world.exit.x, player.z - world.exit.z) < 3) {
       if (player.keys >= 3) end('won'); else say('La porte est verrouillée : il faut 3 clés.', 1500);
     }
-    if (d < 1.1) end('dead');
-    if (scene.fog) scene.fog.density = .13 + Math.sin(now / 1500) * .01;
+    if (d < 1.1) { state = 'caught'; caught = 0; Sfx.scream(); document.exitPointerLock && document.exitPointerLock(); }
+    if (scene.fog) scene.fog.density = .12 + Math.sin(now / 1500) * .01;
+    world.lamps.forEach((l, i) => { l.intensity = Math.random() < .015 ? .05 : .75 + Math.sin(now / 130 + i * 3) * .12; });
+    camera.rotation.z = granny.mode === 'chase' ? Math.sin(now / 45) * .012 : 0;
+  }
+  if (state === 'caught') {
+    caught += dt;
+    const dx = player.x - granny.x, dz = player.z - granny.z, dd = Math.hypot(dx, dz) || 1;
+    if (dd > .8) { granny.x += dx / dd * 3 * dt; granny.z += dz / dd * 3 * dt; }
+    granny.g.position.set(granny.x, 0, granny.z); granny.g.rotation.y = Math.atan2(dx, dz); granny.jaw.rotation.x = .9;
+    camera.position.set(player.x + (Math.random() - .5) * .07, 1.6 + (Math.random() - .5) * .07, player.z);
+    camera.lookAt(granny.x, 1.8, granny.z);
+    camera.fov = 75 - caught * 28; camera.updateProjectionMatrix();
+    world.lamps.forEach(l => { l.intensity = Math.random() * 1.6; });
+    if (caught > 1.1) { camera.fov = 75; camera.updateProjectionMatrix(); end('dead'); }
   }
   if (scene) renderer.render(scene, camera);
 }
@@ -274,5 +383,87 @@ addEventListener('keyup', e => { input[e.code] = false; });
 addEventListener('mousemove', e => { if (state === 'playing' && document.pointerLockElement) player.look(e.movementX, e.movementY); });
 $('game').addEventListener('click', () => { if (state === 'playing') $('game').requestPointerLock(); });
 ['btnPlay', 'btnRetry', 'btnAgain'].forEach(id => $(id).addEventListener('click', start));
+
+const Sfx = {
+  ctx: null, beat: 0, step: 0, gain: null,
+  init() {
+    if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    this.ctx.resume();
+    if (this.gain) return;
+    const o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.value = 46; f.type = 'lowpass'; f.frequency.value = 150; g.gain.value = .05;
+    o.connect(f); f.connect(g); g.connect(this.ctx.destination); o.start(); this.gain = g;
+  },
+  thump(v) {
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.frequency.setValueAtTime(75, t); o.frequency.exponentialRampToValueAtTime(35, t + .15);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + .22);
+    o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + .25);
+  },
+  update(dt, d, chase) {
+    if (!this.ctx || !this.gain) return;
+    const fear = Math.max(0, 1 - d / 14);
+    this.gain.gain.value = .05 + fear * .08;
+    this.beat -= dt; this.step -= dt;
+    if (this.step <= 0 && fear > .02) { this.thump(fear * .45); this.step = chase ? .32 : .7; if (chase && Math.random() < .04) this.growl(); }
+    if (this.beat <= 0 && fear > .05) { this.thump(.25 + fear * .5); setTimeout(() => this.thump(.18 + fear * .4), 140); this.beat = 1.1 - fear * .6; }
+  },
+  growl() {
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(70, t); o.frequency.linearRampToValueAtTime(40, t + .9); f.type = 'lowpass'; f.frequency.value = 380;
+    g.gain.setValueAtTime(.001, t); g.gain.linearRampToValueAtTime(.3, t + .15); g.gain.exponentialRampToValueAtTime(.001, t + .9);
+    o.connect(f); f.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 1);
+  },
+  stop() { if (this.gain) this.gain.gain.value = 0; },
+  scream() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(900, t); o.frequency.exponentialRampToValueAtTime(260, t + .9);
+    g.gain.setValueAtTime(.35, t); g.gain.exponentialRampToValueAtTime(.001, t + 1);
+    o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 1);
+  }
+};
+
+function goFull() {
+  try {
+    const d = document.documentElement; (d.requestFullscreen || d.webkitRequestFullscreen || (() => {})).call(d);
+    screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {});
+  } catch (e) {}
+}
+function setupTouch() {
+  const stick = $('stick'), knob = $('knob'), run = $('runBtn');
+  let sid = null, lid = null, cx = 0, cy = 0, lx = 0, ly = 0;
+  const reset = () => { TOUCH.x = TOUCH.y = 0; knob.style.transform = ''; stick.style.left = '12%'; stick.style.top = '70%'; stick.style.opacity = .5; };
+  addEventListener('touchstart', e => {
+    if (state !== 'playing') return;
+    for (const t of e.changedTouches) {
+      if (t.target === run) continue;
+      if (t.clientX < innerWidth * .45 && sid === null) { sid = t.identifier; cx = t.clientX; cy = t.clientY; stick.style.left = cx + 'px'; stick.style.top = cy + 'px'; stick.style.opacity = .9; }
+      else if (t.clientX >= innerWidth * .45 && lid === null) { lid = t.identifier; lx = t.clientX; ly = t.clientY; }
+    }
+    e.preventDefault();
+  }, { passive: false });
+  addEventListener('touchmove', e => {
+    if (state !== 'playing') return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === sid) {
+        let dx = t.clientX - cx, dy = t.clientY - cy; const m = Math.hypot(dx, dy), R = 55;
+        if (m > R) { dx *= R / m; dy *= R / m; }
+        TOUCH.x = dx / R; TOUCH.y = dy / R; knob.style.transform = `translate(${dx}px,${dy}px)`;
+      } else if (t.identifier === lid) { player.look((t.clientX - lx) * 1.7, (t.clientY - ly) * 1.7); lx = t.clientX; ly = t.clientY; }
+    }
+    e.preventDefault();
+  }, { passive: false });
+  const stop = e => { for (const t of e.changedTouches) { if (t.identifier === sid) { sid = null; reset(); } if (t.identifier === lid) lid = null; } };
+  addEventListener('touchend', stop); addEventListener('touchcancel', stop);
+  const on = v => e => { TOUCH.run = v; run.classList.toggle('on', v); e.preventDefault(); };
+  run.addEventListener('touchstart', on(true), { passive: false });
+  run.addEventListener('touchend', on(false)); run.addEventListener('touchcancel', on(false));
+  reset();
+}
+if (IS_TOUCH) {
+  setupTouch();
+  document.querySelector('#menu .help').textContent = 'Stick à gauche : bouger · Glisse à droite : regarder · COURIR (bruyant !) · Son recommandé';
+}
 
 init(); requestAnimationFrame(loop);
