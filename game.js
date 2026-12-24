@@ -22,7 +22,12 @@ function cellAt(x, z) {
   const c = Math.floor(x / CELL), r = Math.floor(z / CELL);
   return (MAP[r] && MAP[r][c]) || '#';
 }
-function isSolid(x, z) { const ch = cellAt(x, z); return ch === '#' || ch === 'E'; }
+const OBST = [];
+function isSolid(x, z) {
+  const ch = cellAt(x, z); if (ch === '#' || ch === 'E') return true;
+  for (const o of OBST) if (Math.abs(x - o.x) < o.w && Math.abs(z - o.z) < o.d) return true;
+  return false;
+}
 function toWorld(c, r) { return { x: (c + .5) * CELL, z: (r + .5) * CELL }; }
 
 // ===== world =====
@@ -75,6 +80,7 @@ function makePortrait() {
 }
 
 function buildWorld(scene) {
+  OBST.length = 0;
   const W = COLS * CELL, D = ROWS * CELL;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D),
     new THREE.MeshLambertMaterial({ map: makeTexture('#3b2414', ['#1e1108', '#55361e'], COLS * 1.5, ROWS * 1.5, true) }));
@@ -85,7 +91,7 @@ function buildWorld(scene) {
   const wallMat = new THREE.MeshLambertMaterial({ map: makeWallTexture() });
   const doorMat = new THREE.MeshLambertMaterial({ color: 0x5b3414 });
   const keyMat = new THREE.MeshLambertMaterial({ color: 0xffc400, emissive: 0x886600 });
-  const world = { keys: [], start: null, grannyStart: null, exit: null };
+  const world = { keys: [], start: null, grannyStart: null, exit: null, dolls: [] };
 
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const ch = MAP[r][c], p = toWorld(c, r);
@@ -121,6 +127,37 @@ function buildWorld(scene) {
       }
     }
   }
+  const wood = new THREE.MeshLambertMaterial({ color: 0x24150c }), gold = new THREE.MeshLambertMaterial({ color: 0x8a6a1a }),
+    cloth = new THREE.MeshLambertMaterial({ color: 0x5a1a1a }), pale = new THREE.MeshLambertMaterial({ color: 0xcfc2ac }), blk = new THREE.MeshBasicMaterial({ color: 0x000000 }), red = new THREE.MeshBasicMaterial({ color: 0xaa0000 });
+  const bx = (w, h2, d, m, x, y, z, par) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h2, d), m); o.position.set(x, y, z); par.add(o); return o; };
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    if (MAP[r][c] !== '#') continue;
+    const k = (c * 3 + r * 7) % 7; if (k !== 0 && k !== 3) continue;
+    const n = [[0, 1], [0, -1], [1, 0], [-1, 0]].find(([dc, dr]) => MAP[r + dr] && MAP[r + dr][c + dc] === '.');
+    if (!n) continue;
+    const p = toWorld(c, r), lat = k === 0 ? 1 : -1, px = p.x + n[0] * (CELL / 2 + .42) + n[1] * lat, pz = p.z + n[1] * (CELL / 2 + .42) + n[0] * lat;
+    const grp = new THREE.Group(); grp.position.set(px, 0, pz); scene.add(grp);
+    if (k === 0) { // armoire
+      grp.rotation.y = Math.atan2(n[0], n[1]);
+      bx(1.2, 2.4, .84, wood, 0, 1.2, 0, grp); bx(.03, 2.2, .03, blk, 0, 1.2, .43, grp);
+      for (const s of [-1, 1]) { const kb = new THREE.Mesh(new THREE.SphereGeometry(.04, 6, 6), gold); kb.position.set(s * .1, 1.15, .44); grp.add(kb); }
+      OBST.push({ x: px, z: pz, w: n[0] ? .42 : .6, d: n[0] ? .6 : .42 });
+    } else { // table + poupée qui suit du regard
+      bx(1.1, .08, .9, wood, 0, .8, 0, grp);
+      for (const sx of [-.45, .45]) for (const sz of [-.35, .35]) bx(.07, .8, .07, wood, sx, .4, sz, grp);
+      const body = new THREE.Mesh(new THREE.ConeGeometry(.11, .3, 8), cloth); body.position.y = .99; grp.add(body);
+      const head = new THREE.Group(); head.position.y = 1.2; grp.add(head);
+      head.add(new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8), pale));
+      for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(.028, 6, 6), blk); e.position.set(s * .04, .02, .085); head.add(e); }
+      bx(.07, .012, .01, red, 0, -.04, .097, head);
+      world.dolls.push({ head, x: px, z: pz });
+      OBST.push({ x: px, z: pz, w: n[0] ? .45 : .55, d: n[0] ? .55 : .45 });
+    }
+  }
+  const N = 150, dp = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { dp[i * 3] = Math.random() * COLS * CELL; dp[i * 3 + 1] = Math.random() * 3; dp[i * 3 + 2] = Math.random() * ROWS * CELL; }
+  const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
+  world.dust = new THREE.Points(dg, new THREE.PointsMaterial({ color: 0xbbaa99, size: .06, transparent: true, opacity: .5, depthWrite: false })); scene.add(world.dust);
   world.lamps = [];
   [[3, 2], [10, 2], [7, 5], [3, 8], [10, 8], [12, 5]].slice(0, IS_TOUCH ? 3 : 6).forEach(([c, r]) => {
     const p = toWorld(c, r), l = new THREE.PointLight(0xff9a4a, .8, 10, 2);
@@ -139,7 +176,9 @@ class Player {
     camera.rotation.order = 'YXZ';
     const light = new THREE.SpotLight(0xfff1cc, 1.6, 22, Math.PI / 4.5, .5, 1.2);
     light.position.set(0, 0, 0); light.target.position.set(0, 0, -1);
-    camera.add(light, light.target);
+    camera.add(light, light.target); this.light = light;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(2.4, 9, 20, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff1cc, transparent: true, opacity: .05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    cone.position.z = -4.5; cone.rotation.x = Math.PI / 2; camera.add(cone); this.cone = cone;
     camera.add(new THREE.PointLight(0x553322, .6, 7));
   }
   collides(x, z) {
@@ -285,7 +324,7 @@ class Granny {
 // ===== main =====
 const $ = id => document.getElementById(id);
 const input = {};
-let renderer, scene, camera, world, player, granny, state = 'menu', last = 0, msgTimer, caught = 0;
+let renderer, scene, camera, world, player, granny, state = 'menu', last = 0, msgTimer, caught = 0, evt = 20, blackout = 0;
 
 // gouttes de sang du titre
 (function makeDrips() {
@@ -316,7 +355,7 @@ function start() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x050000);
   scene.fog = new THREE.FogExp2(0x0a0202, .13);
-  scene.add(new THREE.AmbientLight(0x2a1111, .7));
+  scene.add(new THREE.AmbientLight(0x1c0b0b, .5));
   world = buildWorld(scene);
   player = new Player(camera, world.start);
   scene.add(camera);
@@ -326,7 +365,7 @@ function start() {
   $('hud').classList.remove('hidden');
   if (IS_TOUCH) $('touch').classList.remove('hidden');
   state = 'playing';
-  Sfx.init();
+  Sfx.init(); evt = 20; blackout = 0;
   say('Trouve les 3 clés… et ne fais pas de bruit.', 4000);
   if (IS_TOUCH) goFull(); else $('game').requestPointerLock && $('game').requestPointerLock();
   last = performance.now();
@@ -363,6 +402,13 @@ function loop(now) {
     if (scene.fog) scene.fog.density = .12 + Math.sin(now / 1500) * .01;
     world.lamps.forEach((l, i) => { l.intensity = Math.random() < .015 ? .05 : .75 + Math.sin(now / 130 + i * 3) * .12; });
     camera.rotation.z = granny.mode === 'chase' ? Math.sin(now / 45) * .012 : 0;
+    const fear = Math.max(0, 1 - d / 14), fl = Math.random() < fear * .1 ? .12 : 1;
+    player.light.intensity = 1.6 * fl; player.cone.material.opacity = .05 * fl;
+    evt -= dt;
+    if (evt <= 0) { evt = 22 + Math.random() * 25; blackout = 1.4; Sfx.bang(); say(WHISPERS[Math.floor(Math.random() * WHISPERS.length)], 2800); }
+    if (blackout > 0) { blackout -= dt; world.lamps.forEach(l => { l.intensity = 0; }); player.light.intensity = 0; player.cone.material.opacity = 0; }
+    world.dolls.forEach(dl => { if (Math.hypot(player.x - dl.x, player.z - dl.z) < 12) dl.head.rotation.y = Math.atan2(player.x - dl.x, player.z - dl.z); });
+    world.dust.position.set(Math.sin(now / 4000) * .3, Math.sin(now / 3000) * .2, Math.cos(now / 5000) * .3);
   }
   if (state === 'caught') {
     caught += dt;
@@ -384,6 +430,7 @@ addEventListener('mousemove', e => { if (state === 'playing' && document.pointer
 $('game').addEventListener('click', () => { if (state === 'playing') $('game').requestPointerLock(); });
 ['btnPlay', 'btnRetry', 'btnAgain'].forEach(id => $(id).addEventListener('click', start));
 
+const WHISPERS = ["Elle t'écoute…", "Ne te retourne pas.", "Elle est tout près.", "Tu n'es pas seul.", "Elle connaît ton odeur…", "Les poupées te regardent."];
 const Sfx = {
   ctx: null, beat: 0, step: 0, gain: null,
   init() {
@@ -407,6 +454,12 @@ const Sfx = {
     this.beat -= dt; this.step -= dt;
     if (this.step <= 0 && fear > .02) { this.thump(fear * .45); this.step = chase ? .32 : .7; if (chase && Math.random() < .04) this.growl(); }
     if (this.beat <= 0 && fear > .05) { this.thump(.25 + fear * .5); setTimeout(() => this.thump(.18 + fear * .4), 140); this.beat = 1.1 - fear * .6; }
+  },
+  bang() {
+    if (!this.ctx) return;
+    const c = this.ctx, n = c.sampleRate * .5 | 0, buf = c.createBuffer(1, n, c.sampleRate), dat = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) dat[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+    const s = c.createBufferSource(), g = c.createGain(); s.buffer = buf; g.gain.value = .7; s.connect(g); g.connect(c.destination); s.start(); this.thump(.9);
   },
   growl() {
     const t = this.ctx.currentTime, o = this.ctx.createOscillator(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
